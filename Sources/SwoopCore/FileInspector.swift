@@ -110,6 +110,8 @@ public enum FileInspector {
     /// Up to `maxChars` characters of the file's text. Empty for unsupported or unreadable files.
     public static func textSample(of url: URL, maxChars: Int) -> String {
         let ext = url.pathExtension.lowercased()
+        // Screenshots and photos of documents: text recognised on this Mac (see TextRecognizer for the cost limits).
+        if TextRecognizer.isImage(ext: ext) { return TextRecognizer.text(ofImageAt: url, maxChars: maxChars) }
         guard canReadText(ext: ext) else { return "" }
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 50_000_000 { return "" }
 
@@ -120,24 +122,52 @@ public enum FileInspector {
                 text += (document.page(at: index)?.string ?? "") + "\n"
                 if text.count >= maxChars { break }
             }
+            // No text layer: a scan. Recognise its first pages instead (at most TextRecognizer.maxPDFPages).
+            // If recognition finds nothing, keep the little text PDFKit did read.
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 30 {
+                let scanned = TextRecognizer.text(ofScannedPDFAt: url, maxChars: maxChars)
+                if !scanned.isEmpty { return scanned }
+            }
             return String(text.prefix(maxChars))
         }
         if ["docx", "doc", "rtf", "rtfd", "odt"].contains(ext) {
             let attributed = try? NSAttributedString(url: url, options: [:], documentAttributes: nil)
             return String((attributed?.string ?? "").prefix(maxChars))
         }
-        var data = readPrefix(of: url, bytes: maxChars * 2)
-        if data.isEmpty, ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 {
-            // A non-empty file read as empty: a transient failure (seen under heavy parallel load). Retry once.
-            data = (try? Data(contentsOf: url, options: .mappedIfSafe).prefix(maxChars * 2)) ?? Data()
-        }
+        let data = readPrefix(of: url, bytes: maxChars * 2)
         return String(String(decoding: data, as: UTF8.self).prefix(maxChars))
     }
 
+    /// Reads the first bytes of a file. Right after a download the system can refuse to open a file for a few
+    /// milliseconds ("Operation not permitted") while it processes the new file and its "Where from" attribute.
+    /// Only that error is retried briefly (about 0.2 s at most); any other failure returns at once.
+    /// An open that works but reads nothing from a non-empty file is also retried once.
     private static func readPrefix(of url: URL, bytes: Int) -> Data {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+        var handle: FileHandle?
+        for attempt in 0..<40 {
+            do {
+                handle = try FileHandle(forReadingFrom: url)
+                break
+            } catch {
+                guard isTransientOpenError(error), attempt < 39 else { return Data() }
+                usleep(5_000)
+            }
+        }
+        guard let handle else { return Data() }
         defer { try? handle.close() }
-        return (try? handle.read(upToCount: bytes)) ?? Data()
+        var data = (try? handle.read(upToCount: bytes)) ?? Data()
+        if data.isEmpty, ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 {
+            try? handle.seek(toOffset: 0)
+            data = (try? handle.read(upToCount: bytes)) ?? Data()
+        }
+        return data
+    }
+
+    private static func isTransientOpenError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSPOSIXErrorDomain { return ns.code == Int(EPERM) }
+        let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        return underlying?.domain == NSPOSIXErrorDomain && underlying?.code == Int(EPERM)
     }
 
     /// Finder's "Where from" list (download URL, referrer), read from the extended attribute.

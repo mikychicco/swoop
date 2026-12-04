@@ -43,6 +43,18 @@ import Testing
         #expect(features.domainTokens == ["acme", "robotics"])
     }
 
+    @Test func unreadableFileGivesEmptyTextFast() throws {
+        let temp = try TempDir()
+        defer { temp.remove() }
+        let file = try temp.file("locked.txt", "Secret warehouse text.")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path) }
+        let start = Date()
+        let sample = FileInspector.textSample(of: file, maxChars: 6000)
+        #expect(sample.isEmpty)
+        #expect(Date().timeIntervalSince(start) < 0.1)
+    }
+
     @Test func genericHostsGiveNoWords() throws {
         let temp = try TempDir()
         defer { temp.remove() }

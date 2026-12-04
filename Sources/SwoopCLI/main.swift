@@ -17,6 +17,11 @@ let usage = """
                                               Dry run, live: print a suggestion for each new file
       swoop history                          Recent moves made by the Swoop app
       swoop undo                             Undo the app's last move
+      swoop mcp    [--roots a,b] [--folders a,b] [--journal path]
+                                              MCP server on stdin/stdout for AI agents (Claude Code…):
+                                              tools suggest, move, undo, history. Moves only files in the
+                                              watched folders into indexed destinations; uses the app's journal.
+                                              Register: claude mcp add swoop -- /path/to/swoop mcp
 
     Roots and folders default to the Swoop app's settings (or ~/Desktop and ~/Downloads).
     """
@@ -49,7 +54,7 @@ func positionals() -> [String] {
     var skipNext = false
     for argument in arguments {
         if skipNext { skipNext = false; continue }
-        if ["--roots", "--folders", "--split", "--limit", "--modes", "--types"].contains(argument) { skipNext = true; continue }
+        if ["--roots", "--folders", "--split", "--limit", "--modes", "--types", "--journal"].contains(argument) { skipNext = true; continue }
         if argument.hasPrefix("--") { continue }
         result.append(argument)
     }
@@ -208,7 +213,7 @@ case "history":
     let moves = try journal.recentMoves(limit: 30)
     if moves.isEmpty { print("No moves yet.") }
     for move in moves {
-        print("\(formatter.string(from: move.date))  \(move.state.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0))  \(URL(fileURLWithPath: move.source).lastPathComponent) → \(URL(fileURLWithPath: move.destination).deletingLastPathComponent().path)\(move.note.map { "  (\($0))" } ?? "")")
+        print("\(formatter.string(from: move.date))  \(move.state.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0))  \(URL(fileURLWithPath: move.source).lastPathComponent) → \(URL(fileURLWithPath: move.destination).deletingLastPathComponent().path)\(move.byAgent ? "  (by an agent)" : "")\(move.note.map { "  (\($0))" } ?? "")")
     }
     let accuracy = try journal.liveAccuracy()
     if accuracy.count > 0 {
@@ -225,6 +230,26 @@ case "undo":
         print(error.localizedDescription)
         exit(1)
     }
+
+case "mcp":
+    // stdout carries only protocol messages; anything for humans goes to stderr.
+    // Reads file contents only if the app's setting allows it, like the app itself.
+    var mcpIndexOptions = indexOptions()
+    mcpIndexOptions.readContent = mcpIndexOptions.readContent && settings.readContent
+    let configuration = MCPConfiguration(
+        projectRoots: list(option("--roots")) ?? settings.projectRoots.map(expand),
+        watchedFolders: watchedFolders(),
+        journalPath: option("--journal").map { expand($0).path } ?? SwoopSettings.journalURL.path,
+        indexOptions: mcpIndexOptions,
+        readContent: mcpIndexOptions.readContent
+    )
+    if configuration.projectRoots.isEmpty {
+        FileHandle.standardError.write(Data("swoop mcp: no project folders yet; tools will say so. Pass --roots or set them in the app.\n".utf8))
+    }
+    MCPServer(configuration: configuration).serve(
+        readLine: { Swift.readLine(strippingNewline: true) },
+        write: { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) }
+    )
 
 default:
     print(usage)
