@@ -12,7 +12,9 @@ final class AppModel: ObservableObject {
     /// Short-lived message under the header ("Moved … to …").
     @Published var flash: String?
 
-    let engine: SwoopEngine
+    /// nil only when not even an in-memory move log can be opened; moves and undo are then off.
+    let engine: SwoopEngine?
+    let unavailableReason: String?
     private let notifier = Notifier()
     private let persistSettings: Bool
     private var flashTask: Task<Void, Never>?
@@ -22,19 +24,25 @@ final class AppModel: ObservableObject {
         let settings = settings ?? SwoopSettings.load()
         self.settings = settings
         self.persistSettings = persistSettings
-        let journal: Journal
+        var journal: Journal?
+        var reason: String?
         do {
             journal = try Journal(path: journalPath ?? SwoopSettings.journalURL.path)
         } catch {
             // Never run without a journal on disk silently: fall back to memory and say so.
-            journal = try! Journal(path: ":memory:")
-            flash = "Could not open the move log. Undo will not survive a restart."
+            if let memory = try? Journal(path: ":memory:") {
+                journal = memory
+                flash = "Could not open the move log. Undo will not survive a restart."
+            } else {
+                reason = "Swoop can't open its move log, so moving files and undo are turned off. Restart your Mac or reinstall Swoop, then try again."
+            }
         }
-        engine = SwoopEngine(settings: settings, journal: journal)
+        engine = journal.map { SwoopEngine(settings: settings, journal: $0) }
+        unavailableReason = reason
     }
 
     func start(notifications: Bool = true) {
-        let engine = engine
+        guard let engine else { return }
         Task {
             await engine.setObservers(
                 onUpdate: { [weak self] snapshot in Task { @MainActor in self?.snapshot = snapshot } },
@@ -50,6 +58,7 @@ final class AppModel: ObservableObject {
     // MARK: Decisions
 
     func move(_ item: PendingItem, to folderPath: String) {
+        guard let engine else { return }
         Task {
             do {
                 let destination = try await engine.accept(item.id, folder: folderPath)
@@ -75,6 +84,7 @@ final class AppModel: ObservableObject {
     }
 
     func keep(_ item: PendingItem) {
+        guard let engine else { return }
         Task {
             await engine.keep(item.id)
             show("Keeping “\(item.file.lastPathComponent)” here for \(Int(settings.snoozeDays)) days")
@@ -82,6 +92,7 @@ final class AppModel: ObservableObject {
     }
 
     func undo() {
+        guard let engine else { return }
         Task {
             do {
                 let restored = try await engine.undoLast()
@@ -93,6 +104,7 @@ final class AppModel: ObservableObject {
     }
 
     func rescan() {
+        guard let engine else { return }
         Task {
             await engine.reindex()
             await engine.scanAll()
@@ -109,7 +121,7 @@ final class AppModel: ObservableObject {
         if persistSettings {
             do { try next.save() } catch { show("Could not save settings: \(error.localizedDescription)") }
         }
-        Task { await engine.updateSettings(next) }
+        Task { await engine?.updateSettings(next) }
     }
 
     func addProjectFolders() {

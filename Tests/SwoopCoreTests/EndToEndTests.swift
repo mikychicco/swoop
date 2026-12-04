@@ -105,6 +105,10 @@ import Testing
         #expect(Evaluator.table(results, folders: folders.count).contains("Folder names only"))
     }
 
+    @Test func emptyResultsPrintAMessageInsteadOfCrashing() {
+        #expect(Evaluator.table([], folders: 3) == "No files to evaluate.")
+    }
+
     @Test func hashIsStable() {
         #expect(Evaluator.stableHash("swoop") == Evaluator.stableHash("swoop"))
         #expect(Evaluator.stableHash("a") != Evaluator.stableHash("b"))
