@@ -39,15 +39,20 @@ public struct LoginItemController {
     /// The real state, for when Settings opens.
     public var isEnabled: Bool { service.status == .enabled }
 
+    /// Set while macOS is still waiting for the person to approve Swoop.
+    public var pendingMessage: String? {
+        service.status == .requiresApproval ? Self.approvalMessage : nil
+    }
+
+    private static let approvalMessage = "macOS needs your OK first. Allow Swoop in \(whereToLook)."
+
     public func setEnabled(_ on: Bool) -> LoginItemResult {
         do {
             if on {
                 try service.register()
                 if service.status == .requiresApproval {
-                    try? service.unregister()
-                    return LoginItemResult(
-                        isEnabled: false,
-                        message: "macOS needs your OK first. Allow Swoop in \(Self.whereToLook).")
+                    // Keep the registration: macOS lists it so the person can approve it.
+                    return LoginItemResult(isEnabled: false, message: Self.approvalMessage)
                 }
             } else {
                 try service.unregister()

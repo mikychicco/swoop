@@ -46,7 +46,24 @@ private final class FakeLoginService: LoginItemService {
         let result = LoginItemController(service: fake).setEnabled(true)
         #expect(!(result.isEnabled))
         #expect(result.message?.contains("System Settings > General > Login Items") ?? false)
-        #expect(fake.status == .notRegistered)
+        #expect(fake.status == .requiresApproval)
+    }
+
+    @Test func pendingApprovalIsShownOnOpen() {
+        let fake = FakeLoginService()
+        fake.status = .requiresApproval
+        let controller = LoginItemController(service: fake)
+        #expect(!controller.isEnabled)
+        #expect(controller.pendingMessage?.contains("System Settings > General > Login Items") ?? false)
+    }
+
+    @Test func failingUnregisterKeepsRealStateWithMessage() {
+        let fake = FakeLoginService()
+        fake.status = .enabled
+        fake.fails = true
+        let result = LoginItemController(service: fake).setEnabled(false)
+        #expect(result.isEnabled)
+        #expect(result.message != nil)
     }
 
     @Test func errorRevertsWithMessage() {

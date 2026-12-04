@@ -61,7 +61,7 @@ final class AppModel: ObservableObject {
 
     func refreshLoginItem() {
         opensAtLogin = loginItem.isEnabled
-        loginItemMessage = nil
+        loginItemMessage = loginItem.pendingMessage
     }
 
     func setOpensAtLogin(_ on: Bool) {
