@@ -139,18 +139,35 @@ public enum FileInspector {
     }
 
     /// Reads the first bytes of a file. Right after a download the system can refuse to open a file for a few
-    /// milliseconds ("Operation not permitted") while it processes the new file and its "Where from" attribute,
-    /// so a failed open of an existing file is retried briefly (about 0.2 s at most).
+    /// milliseconds ("Operation not permitted") while it processes the new file and its "Where from" attribute.
+    /// Only that error is retried briefly (about 0.2 s at most); any other failure returns at once.
+    /// An open that works but reads nothing from a non-empty file is also retried once.
     private static func readPrefix(of url: URL, bytes: Int) -> Data {
         var handle: FileHandle?
         for attempt in 0..<40 {
-            handle = try? FileHandle(forReadingFrom: url)
-            if handle != nil || !FileManager.default.fileExists(atPath: url.path) { break }
-            if attempt < 39 { usleep(5_000) }
+            do {
+                handle = try FileHandle(forReadingFrom: url)
+                break
+            } catch {
+                guard isTransientOpenError(error), attempt < 39 else { return Data() }
+                usleep(5_000)
+            }
         }
         guard let handle else { return Data() }
         defer { try? handle.close() }
-        return (try? handle.read(upToCount: bytes)) ?? Data()
+        var data = (try? handle.read(upToCount: bytes)) ?? Data()
+        if data.isEmpty, ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 {
+            try? handle.seek(toOffset: 0)
+            data = (try? handle.read(upToCount: bytes)) ?? Data()
+        }
+        return data
+    }
+
+    private static func isTransientOpenError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSPOSIXErrorDomain { return ns.code == Int(EPERM) }
+        let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        return underlying?.domain == NSPOSIXErrorDomain && underlying?.code == Int(EPERM)
     }
 
     /// Finder's "Where from" list (download URL, referrer), read from the extended attribute.
