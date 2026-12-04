@@ -140,4 +140,4 @@ architecture, safety model, eval results and how to run. Cross-model review run 
 ## Out of scope for MVP
 
 Foundation Models reranking (needs Xcode + macOS 26 SDK), OCR for images, App Intents, MCP
-server, global hotkey, sandboxing with security-scoped bookmarks, launch at login.
+server, global hotkey, sandboxing with security-scoped bookmarks.
