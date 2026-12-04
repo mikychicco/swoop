@@ -1,5 +1,7 @@
 # Swoop — MVP build plan
 
+> This is the original MVP plan; the README is the current reference for features and commands.
+
 Swoop is a macOS menu bar app. It watches Desktop and Downloads and suggests, file by file,
 which of the user's EXISTING project folders each new file belongs in. The user approves with
 one click or key; every move can be undone. Nothing leaves the Mac.
@@ -25,11 +27,10 @@ shipping tool combines (1) continuous watching, (2) the user's own folders as ta
 Swoop/
   Package.swift                 swift-tools-version 6.0, macOS 14+
   Sources/SwoopCore/           library, all logic, fully testable
-  Sources/swoop/               CLI executable (index, suggest, eval, undo, watch)
+  Sources/SwoopCLI/            CLI executable `swoop` (demo, scan, suggest, eval, index, watch, history, undo)
   Sources/SwoopApp/            SwiftUI MenuBarExtra app executable
   Tests/SwoopCoreTests/        Swift Testing
   scripts/build-app.sh          wraps SwoopApp binary into build/Swoop.app (LSUIElement)
-  scripts/make-demo-corpus.sh   creates a fictional Projects tree for eval + screenshots
 ```
 
 ## SwoopCore modules
@@ -59,7 +60,7 @@ Swoop/
      an absolute-evidence gate (no shared evidence ⇒ low confidence).
    - Reasons: shared words, most similar member file, domain history, recent activity.
    - Name-only baseline mode (only folder-name tokens) for the eval comparison.
-5. **Learner** — accepted/corrected decisions add the file's tokens to the folder's "learned"
+5. **Learning** (no separate module; Journal and Scorer handle it) — accepted/corrected decisions add the file's tokens to the folder's "learned"
    field and increment domain→folder counts. Persisted in SQLite.
 6. **Journal** (SQLite, WAL) — tables `moves` (id, batch, ts, src, dst, state) and
    `decisions` (ts, file, chosen folder, top-3 suggested, action) and `snoozes`
@@ -85,9 +86,10 @@ Swoop/
 
 ## CLI (`swoop`)
 
-`swoop index --roots <dirs>` · `swoop suggest <file> --roots <dirs>` ·
-`swoop eval --roots <dirs> [--mode kfold|chrono] [--limit N]` · `swoop watch --roots <dirs>`
-(dry run, prints suggestions) · `swoop undo`.
+`swoop demo <dir>` (fictional corpus) · `swoop scan` · `swoop index --roots <dirs>` ·
+`swoop suggest <file> --roots <dirs>` ·
+`swoop eval --roots <dirs> [--split kfold|chrono] [--limit N] [--no-content] [--types all]` ·
+`swoop watch --roots <dirs>` (dry run, prints suggestions) · `swoop history` · `swoop undo`.
 
 ## App (`Swoop.app`)
 
@@ -105,7 +107,7 @@ Swoop/
 Tokenizer cases; partial-download and stability detection; FolderIndex exclusions and repo
 leaves; BM25 ranks the right folder in a toy corpus; content beats name in a case where the
 folder name is uninformative (e.g. `2026/`); Mover collision naming, journal, undo; Policy cold
-rule and snooze; Evaluator on the demo corpus runs and hybrid ≥ name-only.
+rule and snooze; Evaluator on the demo corpus (`swoop demo`) runs and hybrid ≥ name-only.
 
 ## Done means
 

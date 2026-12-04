@@ -20,6 +20,7 @@ struct PanelView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let reason = model.unavailableReason { banner(reason) }
             if let flash = model.flash { banner(flash) }
             Divider().opacity(0.5)
             content
