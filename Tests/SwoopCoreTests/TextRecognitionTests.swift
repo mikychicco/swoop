@@ -5,7 +5,7 @@ import Testing
 
 /// Text inside screenshots, photos of documents and scanned PDFs, read on this Mac by Vision.
 /// Pictures are drawn at test time with CoreText (TextImageRenderer), so no binary fixtures are checked in.
-@Suite struct TextRecognitionTests {
+@Suite(.serialized) struct TextRecognitionTests {
     /// Three project folders whose text files use distinct words; none of them is named after a picture.
     private func projects(in temp: TempDir) throws -> [FolderProfile] {
         try temp.file("Projects/Orion Observatory/mirror.txt", "Telescope mirror polishing, lens calibration and dome alignment for the observatory.")

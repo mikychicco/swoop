@@ -175,10 +175,12 @@ public enum Evaluator {
                 lines.append("| \(group) | \(stats.count) | \(pct(stats.top1)) |")
             }
         }
-        lines += ["", "Confidence check (" + label(results.last!.mode) + "): when Swoop is at least X sure, how often is it right?", "",
-                  "| Confidence ≥ | Files covered | Top-1 right |", "|---|---|---|"]
-        for point in results.last!.calibration {
-            lines.append("| \(pct(point.threshold)) | \(pct(point.coverage)) | \(point.coverage > 0 ? pct(point.precision) : "–") |")
+        if let last = results.last {
+            lines += ["", "Confidence check (" + label(last.mode) + "): when Swoop is at least X sure, how often is it right?", "",
+                      "| Confidence ≥ | Files covered | Top-1 right |", "|---|---|---|"]
+            for point in last.calibration {
+                lines.append("| \(pct(point.threshold)) | \(pct(point.coverage)) | \(point.coverage > 0 ? pct(point.precision) : "–") |")
+            }
         }
         return lines.joined(separator: "\n")
     }

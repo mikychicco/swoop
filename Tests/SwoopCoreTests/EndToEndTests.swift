@@ -90,7 +90,7 @@ import Testing
     }
 }
 
-@Suite struct EvaluatorTests {
+@Suite(.serialized) struct EvaluatorTests {
     @Test func reportsAllModesAndReadingContentsBeatsNames() throws {
         let temp = try TempDir()
         defer { temp.remove() }
@@ -118,6 +118,10 @@ import Testing
             #expect(result.byType["Images"]?.count == DemoCorpus.images.count)
             #expect(result.byType["Images"]?.top1 == 1)
         }
+    }
+
+    @Test func emptyResultsPrintAMessageInsteadOfCrashing() {
+        #expect(Evaluator.table([], folders: 3) == "No files to evaluate.")
     }
 
     @Test func hashIsStable() {

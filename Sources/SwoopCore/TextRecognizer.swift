@@ -147,6 +147,8 @@ public enum TextRecognizer {
         init(_ image: CGImage) { self.image = image }
     }
 
+    private static let serial = NSLock()
+
     private static let warmUp: Void = {
         if let image = TextImageRenderer.render(lines: ["Swoop"]) { _ = run(image, timeout: warmUpTimeout) }
     }()
@@ -164,6 +166,12 @@ public enum TextRecognizer {
     /// One Vision request on a worker thread, so that a hang loses only that thread, not the whole run.
     /// Nil when Vision reported an error.
     private static func run(_ image: CGImage, timeout: TimeInterval) -> (text: String, timedOut: Bool)? {
+        // One request at a time. Vision's text engine needs a free thread of Swift's shared pool to finish; if
+        // every pool thread is itself stuck waiting for recognition, nothing can finish. Callers that block
+        // many pool threads at once (several test suites in parallel did) must therefore be few: see the
+        // `.serialized` suites in Tests.
+        serial.lock()
+        defer { serial.unlock() }
         let job = Job(image)
         let request = job.request
         request.recognitionLevel = .accurate
@@ -174,7 +182,8 @@ public enum TextRecognizer {
             let wanted = languages.filter { supported.contains($0) }
             if !wanted.isEmpty { request.recognitionLanguages = wanted }
         }
-        DispatchQueue.global(qos: .utility).async {
+        // A thread of its own, not a Dispatch queue: a busy or saturated global pool must not starve recognition.
+        let worker = Thread {
             let handler = VNImageRequestHandler(cgImage: job.image, options: [:])
             if (try? handler.perform([job.request])) != nil {
                 let lines = (job.request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
@@ -182,6 +191,8 @@ public enum TextRecognizer {
             }
             job.done.signal()
         }
+        worker.qualityOfService = .utility
+        worker.start()
         guard job.done.wait(timeout: .now() + timeout) == .success else {
             request.cancel()
             FileHandle.standardError.write(Data("swoop: text recognition timed out (\(image.width)x\(image.height) px), skipped\n".utf8))

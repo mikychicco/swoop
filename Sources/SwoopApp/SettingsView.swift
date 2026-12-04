@@ -54,6 +54,18 @@ struct SettingsView: View {
                 Text("Only when Swoop is at least \(Int(settings.autoMoveThreshold * 100))% sure and you have already confirmed that folder \(settings.autoMoveMinConfirmed) times. You get a notification with Undo. Files are only ever renamed within the same disk, never deleted.")
             }
 
+            Section {
+                Toggle("Open at login", isOn: Binding(
+                    get: { model.opensAtLogin },
+                    set: { model.setOpensAtLogin($0) }
+                ))
+                if let message = model.loginItemMessage {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Startup")
+            }
+
             Section("Notifications") {
                 HStack {
                     Text(notificationLine)
@@ -74,6 +86,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(minWidth: 480, minHeight: 560)
+        .onAppear { model.refreshLoginItem() }
     }
 
     private var indexLine: String {
