@@ -98,7 +98,7 @@ import Testing
         let folders = FolderIndexer.build(roots: [demo.projects])
         let results = Evaluator.run(folders: folders, onlyArrivals: false)
         #expect(results.map(\.mode) == [.nameOnly, .contents, .hybrid])
-        #expect(results.allSatisfy { $0.count == 67 })
+        #expect(results.allSatisfy { $0.count == 71 })
         let byMode = Dictionary(uniqueKeysWithValues: results.map { ($0.mode, $0) })
         #expect(byMode[.contents]!.top1 > byMode[.nameOnly]!.top1)
         #expect(byMode[.hybrid]!.top1 >= byMode[.contents]!.top1 - 0.05)

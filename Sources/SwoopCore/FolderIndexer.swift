@@ -146,14 +146,18 @@ public enum FolderIndexer {
         return result
     }
 
+    /// Images (screenshots, photos of documents) read per folder while indexing. Recognition takes far
+    /// longer than reading a text file, so this stays small; the newest images are the ones read.
+    /// Each image is recognised once per run (TextRecognizer caches it), so re-indexing costs nothing extra.
+    static let imageSamplesPerFolder = 10
+
     /// Reads text from the most recent readable members so the folder is known by its contents.
     static func sampleText(into members: inout [MemberFile], folder: URL, count: Int) {
         guard count > 0 else { return }
-        let readable = members.indices
-            .filter { FileInspector.canReadText(ext: members[$0].ext) }
-            .sorted { members[$0].modified > members[$1].modified }
-            .prefix(count)
-        for index in readable {
+        let newestFirst = members.indices.sorted { members[$0].modified > members[$1].modified }
+        let documents = newestFirst.filter { FileInspector.canReadText(ext: members[$0].ext) }.prefix(count)
+        let images = newestFirst.filter { TextRecognizer.isImage(ext: members[$0].ext) }.prefix(imageSamplesPerFolder)
+        for index in Array(documents) + Array(images) {
             let url = folder.appendingPathComponent(members[index].relativePath)
             let text = FileInspector.textSample(of: url, maxChars: 4000)
             members[index].textTokens = Tokenizer.topTokens(Tokenizer.tokens(text), limit: 40)

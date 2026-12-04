@@ -110,6 +110,8 @@ public enum FileInspector {
     /// Up to `maxChars` characters of the file's text. Empty for unsupported or unreadable files.
     public static func textSample(of url: URL, maxChars: Int) -> String {
         let ext = url.pathExtension.lowercased()
+        // Screenshots and photos of documents: text recognised on this Mac (see TextRecognizer for the cost limits).
+        if TextRecognizer.isImage(ext: ext) { return TextRecognizer.text(ofImageAt: url, maxChars: maxChars) }
         guard canReadText(ext: ext) else { return "" }
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 50_000_000 { return "" }
 
@@ -119,6 +121,10 @@ public enum FileInspector {
             for index in 0..<min(document.pageCount, 3) {
                 text += (document.page(at: index)?.string ?? "") + "\n"
                 if text.count >= maxChars { break }
+            }
+            // No text layer: a scan. Recognise its first pages instead (at most TextRecognizer.maxPDFPages).
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 30 {
+                return TextRecognizer.text(ofScannedPDFAt: url, maxChars: maxChars)
             }
             return String(text.prefix(maxChars))
         }
