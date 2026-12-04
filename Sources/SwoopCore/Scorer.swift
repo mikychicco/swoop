@@ -35,6 +35,18 @@ public struct ScoringWeights: Sendable, Codable {
     public var noneScore = 0.30
     public var temperature = 0.08
     public var recencyHalfLifeDays = 14.0
+    // Cold start: new folders that hold only a few files.
+    /// Below this many files a folder counts as sparse.
+    public var sparseFolderSize = 3.0
+    /// A sparse folder has no lookalike file to point to yet, so its word evidence stands in for
+    /// the nearest-file signal, fully in an empty folder and fading out as it fills (0 turns it off).
+    public var sparseNeighbor = 1.0
+    /// Calibration: when no single file in the winning folder resembles the new one (by name or by
+    /// text), the "none of these" option rises to this far below the winner (scaled by the best lookalike).
+    /// 0 turns it off.
+    public var thinEvidenceMargin = 0.4
+    /// How much a lookalike by text counts against one by name (text samples are noisier).
+    public var textLookalikeWeight = 0.75
 
     public init() {}
 }
@@ -56,8 +68,10 @@ public struct Priors: Sendable, Codable, Equatable {
 ///
 /// Score = mix of (1) BM25F word overlap between the file and each folder's name, path,
 /// member file names, member text and learned words, (2) embedding similarity,
-/// (3) download-domain history, (4) file-type share, (5) recent activity.
-/// Confidence = softmax over all folders plus a "none of these" option.
+/// (3) download-domain history, (4) file-type share, (5) recent activity. In a folder with few
+/// files, word overlap also stands in for the missing nearest-file evidence (cold start).
+/// Confidence = softmax over all folders plus a "none of these" option, which rises when no file
+/// in the winning folder resembles the new one.
 public final class Scorer: @unchecked Sendable {
     public let folders: [FolderProfile]
     public let mode: ScoringMode
@@ -125,7 +139,11 @@ public final class Scorer: @unchecked Sendable {
         var combined: [Int: Double] = [:]
         for index in indices {
             let lexTerm = lexMax > 0 ? (lexical[index]?.score ?? 0) / lexMax * lexStrength : 0
-            let near = nearest[index]?.score ?? 0
+            var near = nearest[index]?.score ?? 0
+            if mode == .hybrid {
+                // A folder with few files cannot hold a lookalike yet: let its words stand in.
+                near = max(near, weights.sparseNeighbor * sparsity(index) * lexTerm)
+            }
             switch mode {
             case .nameOnly:
                 combined[index] = lexTerm
@@ -142,14 +160,21 @@ public final class Scorer: @unchecked Sendable {
             }
         }
 
-        // Softmax over folders plus an implicit "none of these" option.
-        let maxScore = max(combined.values.max() ?? 0, weights.noneScore)
-        let exps = combined.mapValues { exp(($0 - maxScore) / weights.temperature) }
-        let total = exps.values.reduce(0, +) + exp((weights.noneScore - maxScore) / weights.temperature)
-
         let ranked = indices.sorted {
             (combined[$0]!, folders[$1].path.count) > (combined[$1]!, folders[$0].path.count)
         }
+
+        // Softmax over folders plus an implicit "none of these" option. When no file in the winning
+        // folder looks like this one (a new or barely used folder, a match on words alone), "none"
+        // moves up close to the winner, so the confidence says how thin the evidence is.
+        var noneScore = weights.noneScore
+        if mode == .hybrid, weights.thinEvidenceMargin > 0, let top = ranked.first {
+            let lookalike = max(nearest[top]?.score ?? 0, weights.textLookalikeWeight * textLookalike(top, file))
+            noneScore = max(noneScore, combined[top]! - weights.thinEvidenceMargin * lookalike)
+        }
+        let maxScore = max(combined.values.max() ?? 0, noneScore)
+        let exps = combined.mapValues { exp(($0 - maxScore) / weights.temperature) }
+        let total = exps.values.reduce(0, +) + exp((noneScore - maxScore) / weights.temperature)
         return ranked.prefix(limit).map { index in
             Candidate(
                 folderPath: folders[index].path,
@@ -190,6 +215,20 @@ public final class Scorer: @unchecked Sendable {
             for token in member.tokens where mine.contains(token) { shared += idf(token) }
             let score = shared / information * trust
             if score > best.score { best = (score, member.name) }
+        }
+        return best
+    }
+
+    /// Best single member by text: share of the file's text information (idf-weighted) that one
+    /// member's sampled text also has. Catches files whose name says nothing but whose contents match.
+    private func textLookalike(_ index: Int, _ file: FileFeatures) -> Double {
+        let mine = Set(file.textTokens.prefix(40))
+        let information = mine.reduce(0) { $0 + idf($1) }
+        guard information > 0 else { return 0 }
+        var best = 0.0
+        for member in folders[index].members where !member.textTokens.isEmpty {
+            let shared = Set(member.textTokens).intersection(mine).reduce(0) { $0 + idf($1) }
+            best = max(best, shared / information)
         }
         return best
     }
@@ -256,6 +295,11 @@ public final class Scorer: @unchecked Sendable {
         let members = folders[index].members
         guard members.count >= 3, !file.ext.isEmpty else { return 0 }
         return Double(members.filter { $0.ext == file.ext }.count) / Double(members.count + 2)
+    }
+
+    /// 1 for an empty folder, 0 from `sparseFolderSize` files up.
+    private func sparsity(_ index: Int) -> Double {
+        max(0, 1 - Double(folders[index].members.count) / weights.sparseFolderSize)
     }
 
     private func recency(_ index: Int) -> Double {
