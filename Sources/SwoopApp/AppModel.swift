@@ -11,6 +11,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var notificationsAllowed: Bool?
     /// Short-lived message under the header ("Moved … to …").
     @Published var flash: String?
+    /// Real "Open at login" state, read from macOS (off until the person turns it on).
+    @Published private(set) var opensAtLogin = false
+    @Published private(set) var loginItemMessage: String?
+    private let loginItem = LoginItemController(service: SystemLoginItem())
 
     /// nil only when not even an in-memory move log can be opened; moves and undo are then off.
     let engine: SwoopEngine?
@@ -53,6 +57,17 @@ final class AppModel: ObservableObject {
         guard notifications else { return }
         notifier.onResponse = { [weak self] response in self?.handle(response) }
         notifier.setUp { [weak self] allowed in self?.notificationsAllowed = allowed }
+    }
+
+    func refreshLoginItem() {
+        opensAtLogin = loginItem.isEnabled
+        loginItemMessage = loginItem.pendingMessage
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        let result = loginItem.setEnabled(on)
+        opensAtLogin = result.isEnabled
+        loginItemMessage = result.message
     }
 
     // MARK: Decisions
