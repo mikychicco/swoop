@@ -3,7 +3,7 @@ import Testing
 @testable import SwoopCore
 
 /// `swoop mcp`: the protocol, and the four tools on demo folders in a temporary directory.
-@Suite struct MCPServerTests {
+@Suite(.serialized) struct MCPServerTests {
     private struct Setup {
         let server: MCPServer
         let demo: (projects: URL, desktop: URL, downloads: URL)

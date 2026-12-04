@@ -61,6 +61,26 @@ public enum DemoCorpus {
                    files: ["northwind_final_report.md", "nw_budget.csv", "retro.md", "fleet_kpi_export.csv", "routing_algorithm_notes.md"], activeDaysAgo: 300),
     ]
 
+    /// Pictures inside project folders whose names say nothing: only the text drawn in them (read on this
+    /// Mac by Vision) says where they belong. Rendered when the corpus is generated, so none are checked in.
+    struct ImageSpec {
+        let folder: String
+        let name: String
+        let lines: [String]
+        let daysAgo: Int
+    }
+
+    static let images: [ImageSpec] = [
+        ImageSpec(folder: "Acme Robotics/Invoices", name: "Screenshot 2026-04-02 at 09.15.33.png",
+                  lines: ["Invoice INV-1063", "Acme Robotics Ltd", "Amount due 12,400.00 EUR", "Payment due in 30 days, VAT included", "IBAN for the bank transfer"], daysAgo: 38),
+        ImageSpec(folder: "Bluefin Bakery/Invoices", name: "IMG_4021.jpg",
+                  lines: ["Fattura n. 0913", "Bluefin Bakery S.r.l.", "Importo totale 480,00 EUR", "IVA 22%, scadenza pagamento 30 giorni"], daysAgo: 33),
+        ImageSpec(folder: "Lumen Studio/Contracts", name: "scan_0007.png",
+                  lines: ["Master services agreement", "Lumen Studio and the client", "Clause 4: liability and renewal term", "Signed by both parties"], daysAgo: 95),
+        ImageSpec(folder: "Personal/Travel", name: "Screenshot 2026-02-11 at 18.02.47.png",
+                  lines: ["Boarding pass TP1234", "Lisbon flight, gate 14", "Hotel Alfama booking confirmed", "Check-in from 15:00"], daysAgo: 74),
+    ]
+
     static let incoming: [IncomingSpec] = [
         IncomingSpec(name: "gripper_specs_rev2.md", vocabulary: ["acme", "gripper", "robot", "arm", "payload", "scope"], toDownloads: true, source: "https://portal.acme-robotics.com/files/gripper_specs_rev2.md"),
         IncomingSpec(name: "Fattura_0912.txt", vocabulary: ["bluefin", "bakery", "fattura", "importo", "iva", "totale"], toDownloads: true, source: "https://mail.google.com/mail/u/0/"),
@@ -95,6 +115,12 @@ public enum DemoCorpus {
                 try fm.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
             }
             try fm.setAttributes([.modificationDate: newest], ofItemAtPath: folder.path)
+        }
+        for image in images {
+            let url = projects.appendingPathComponent(image.folder, isDirectory: true).appendingPathComponent(image.name)
+            // If the system cannot draw (no fonts, no graphics), the demo simply goes without its pictures.
+            guard TextImageRenderer.writeImage(lines: image.lines, to: url) else { continue }
+            try fm.setAttributes([.modificationDate: now.addingTimeInterval(-Double(image.daysAgo) * 86_400)], ofItemAtPath: url.path)
         }
         // Parent folders ("Acme Robotics") look as old as their most recent child.
         for spec in folders where spec.path.contains("/") {

@@ -90,7 +90,7 @@ import Testing
     }
 }
 
-@Suite struct EvaluatorTests {
+@Suite(.serialized) struct EvaluatorTests {
     @Test func reportsAllModesAndReadingContentsBeatsNames() throws {
         let temp = try TempDir()
         defer { temp.remove() }
@@ -98,11 +98,26 @@ import Testing
         let folders = FolderIndexer.build(roots: [demo.projects])
         let results = Evaluator.run(folders: folders, onlyArrivals: false)
         #expect(results.map(\.mode) == [.nameOnly, .contents, .hybrid])
-        #expect(results.allSatisfy { $0.count == 67 })
+        #expect(results.allSatisfy { $0.count == 71 })
         let byMode = Dictionary(uniqueKeysWithValues: results.map { ($0.mode, $0) })
         #expect(byMode[.contents]!.top1 > byMode[.nameOnly]!.top1)
         #expect(byMode[.hybrid]!.top1 >= byMode[.contents]!.top1 - 0.05)
         #expect(Evaluator.table(results, folders: folders.count).contains("Folder names only"))
+    }
+
+    /// What `swoop demo` then `swoop eval` shows: documents and images that arrive on a Desktop, all filed right.
+    /// The demo's pictures have meaningless names, so only the text drawn in them (read by Vision) files them.
+    @Test func demoPicturesAreFiledByTheirText() throws {
+        let temp = try TempDir()
+        defer { temp.remove() }
+        let demo = try DemoCorpus.create(at: temp.url)
+        let folders = FolderIndexer.build(roots: [demo.projects])
+        let results = Evaluator.run(folders: folders)
+        for result in results where result.mode != .nameOnly {
+            #expect(result.top1 == 1, "\(result.mode) top-1 \(result.top1)")
+            #expect(result.byType["Images"]?.count == DemoCorpus.images.count)
+            #expect(result.byType["Images"]?.top1 == 1)
+        }
     }
 
     @Test func emptyResultsPrintAMessageInsteadOfCrashing() {
