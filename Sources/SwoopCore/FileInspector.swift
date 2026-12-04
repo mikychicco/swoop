@@ -134,16 +134,21 @@ public enum FileInspector {
             let attributed = try? NSAttributedString(url: url, options: [:], documentAttributes: nil)
             return String((attributed?.string ?? "").prefix(maxChars))
         }
-        var data = readPrefix(of: url, bytes: maxChars * 2)
-        if data.isEmpty, ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 {
-            // A non-empty file read as empty: a transient failure (seen under heavy parallel load). Retry once.
-            data = (try? Data(contentsOf: url, options: .mappedIfSafe).prefix(maxChars * 2)) ?? Data()
-        }
+        let data = readPrefix(of: url, bytes: maxChars * 2)
         return String(String(decoding: data, as: UTF8.self).prefix(maxChars))
     }
 
+    /// Reads the first bytes of a file. Right after a download the system can refuse to open a file for a few
+    /// milliseconds ("Operation not permitted") while it processes the new file and its "Where from" attribute,
+    /// so a failed open of an existing file is retried briefly (about 0.2 s at most).
     private static func readPrefix(of url: URL, bytes: Int) -> Data {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return Data() }
+        var handle: FileHandle?
+        for attempt in 0..<40 {
+            handle = try? FileHandle(forReadingFrom: url)
+            if handle != nil || !FileManager.default.fileExists(atPath: url.path) { break }
+            if attempt < 39 { usleep(5_000) }
+        }
+        guard let handle else { return Data() }
         defer { try? handle.close() }
         return (try? handle.read(upToCount: bytes)) ?? Data()
     }
