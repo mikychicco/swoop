@@ -36,7 +36,7 @@ public struct ScoringWeights: Sendable, Codable {
     public var temperature = 0.08
     public var recencyHalfLifeDays = 14.0
     // Cold start: new folders that hold only a few files.
-    /// Below this many files a folder counts as sparse.
+    /// Below this many files a folder with no subfolders counts as sparse.
     public var sparseFolderSize = 3.0
     /// A sparse folder has no lookalike file to point to yet, so its word evidence stands in for
     /// the nearest-file signal, fully in an empty folder and fading out as it fills (0 turns it off).
@@ -203,6 +203,8 @@ public final class Scorer: @unchecked Sendable {
     }
 
     private var memberTokens: [[(name: String, tokens: Set<String>)]] = []
+    /// True for folders with no other destination folder inside them.
+    private var isLeaf: [Bool] = []
 
     /// Best single member: share of the file's name information (idf-weighted) it shares,
     /// discounted when the name carries little information (a one-word name matches too easily).
@@ -234,6 +236,8 @@ public final class Scorer: @unchecked Sendable {
     }
 
     private func buildIndex() {
+        let parents = Set(folders.map { ($0.path as NSString).deletingLastPathComponent })
+        isLeaf = folders.map { !parents.contains($0.path) }
         memberTokens = folders.map { folder in
             folder.members.map { ($0.fileName, Set($0.nameTokens)) }
         }
@@ -297,9 +301,11 @@ public final class Scorer: @unchecked Sendable {
         return Double(members.filter { $0.ext == file.ext }.count) / Double(members.count + 2)
     }
 
-    /// 1 for an empty folder, 0 from `sparseFolderSize` files up.
+    /// 1 for an empty folder, 0 from `sparseFolderSize` files up. A parent folder ("Acme Robotics")
+    /// often holds no files of its own because they sit in its subfolders: it is not new, so 0.
     private func sparsity(_ index: Int) -> Double {
-        max(0, 1 - Double(folders[index].members.count) / weights.sparseFolderSize)
+        guard isLeaf[index] else { return 0 }
+        return max(0, 1 - Double(folders[index].members.count) / weights.sparseFolderSize)
     }
 
     private func recency(_ index: Int) -> Double {
