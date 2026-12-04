@@ -212,9 +212,8 @@ case "history":
     formatter.timeStyle = .short
     let moves = try journal.recentMoves(limit: 30)
     if moves.isEmpty { print("No moves yet.") }
-    let byAgent = (try? journal.batches(withAction: .agent)) ?? []
     for move in moves {
-        print("\(formatter.string(from: move.date))  \(move.state.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0))  \(URL(fileURLWithPath: move.source).lastPathComponent) → \(URL(fileURLWithPath: move.destination).deletingLastPathComponent().path)\(byAgent.contains(move.batch) ? "  (by an agent)" : "")\(move.note.map { "  (\($0))" } ?? "")")
+        print("\(formatter.string(from: move.date))  \(move.state.rawValue.padding(toLength: 7, withPad: " ", startingAt: 0))  \(URL(fileURLWithPath: move.source).lastPathComponent) → \(URL(fileURLWithPath: move.destination).deletingLastPathComponent().path)\(move.byAgent ? "  (by an agent)" : "")\(move.note.map { "  (\($0))" } ?? "")")
     }
     let accuracy = try journal.liveAccuracy()
     if accuracy.count > 0 {

@@ -10,6 +10,13 @@ public enum MoveState: String, Sendable, Codable {
 }
 
 public struct MoveRecord: Sendable, Hashable, Identifiable {
+    /// Batches of moves made by an AI agent start with this. The batch id is never rewritten,
+    /// so the mark survives undo without a schema change (a decision's action becomes "undone").
+    public static let agentBatchPrefix = "agent-"
+
+    /// A new batch id for a move an agent asked for.
+    public static func newAgentBatch() -> String { agentBatchPrefix + UUID().uuidString }
+
     public var id: Int64
     public var batch: String
     public var date: Date
@@ -17,6 +24,9 @@ public struct MoveRecord: Sendable, Hashable, Identifiable {
     public var destination: String
     public var state: MoveState
     public var note: String?
+
+    /// True if an AI agent made this move through `swoop mcp`.
+    public var byAgent: Bool { batch.hasPrefix(Self.agentBatchPrefix) }
 }
 
 /// What the user did with a suggestion. Feeds learning and the accuracy log.
@@ -146,14 +156,6 @@ public final class Journal: @unchecked Sendable {
                 .text(decision.action.rawValue), decision.batch.map(Value.text) ?? .null,
             ]
         )
-    }
-
-    /// Batches whose decision row has this action (for example the moves an agent made).
-    public func batches(withAction action: DecisionAction) throws -> Set<String> {
-        Set(try read(
-            "SELECT DISTINCT batch FROM decisions WHERE action = ? AND batch IS NOT NULL",
-            [.text(action.rawValue)], { Self.text($0, 0) ?? "" }
-        ))
     }
 
     public func markDecisionsUndone(batch: String) throws {

@@ -273,7 +273,7 @@ public final class MCPServer {
         let features = FileInspector.features(of: source, readContent: configuration.readContent)
         let journal = try openJournal()
         let ranked = Scorer(folders: folders, mode: .hybrid, priors: (try? journal.priors()) ?? Priors()).rank(features, limit: 3)
-        let batch = UUID().uuidString
+        let batch = MoveRecord.newAgentBatch()
         let moved = try Mover(journal: journal).move(source, into: destination.url, batch: batch)
         try? journal.record(DecisionRecord(
             date: clock(), fileName: features.name, tokens: Array(Set(features.nameTokens + features.domainTokens)).sorted(),
@@ -308,12 +308,11 @@ public final class MCPServer {
         let limit = min(max(arguments["limit"] as? Int ?? 20, 1), 100)
         let journal = try openJournal()
         let moves = try journal.recentMoves(limit: limit)
-        let byAgent = try journal.batches(withAction: .agent)
         let formatter = ISO8601DateFormatter()
         formatter.timeZone = .current
         let lines = moves.map { move in
             "\(formatter.string(from: move.date))  \(move.state.rawValue)  \(move.source) → \(move.destination)"
-                + (byAgent.contains(move.batch) ? "  (by an agent)" : "")
+                + (move.byAgent ? "  (by an agent)" : "")
                 + (move.note.map { "  (\($0))" } ?? "")
         }
         return ToolResult(
@@ -321,7 +320,7 @@ public final class MCPServer {
             structured: ["moves": moves.map { move -> [String: Any] in
                 var entry: [String: Any] = [
                     "date": formatter.string(from: move.date), "state": move.state.rawValue,
-                    "from": move.source, "to": move.destination, "byAgent": byAgent.contains(move.batch),
+                    "from": move.source, "to": move.destination, "byAgent": move.byAgent,
                 ]
                 if let note = move.note { entry["note"] = note }
                 return entry

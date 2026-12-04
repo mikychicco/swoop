@@ -103,7 +103,7 @@ import Testing
         let record = try #require(try journal.recentMoves(limit: 1).first)
         #expect(record.state == .done)
         #expect(Paths.same(URL(fileURLWithPath: record.destination), destination))
-        #expect(try journal.batches(withAction: .agent).contains(record.batch))
+        #expect(record.byAgent)
         #expect(try journal.liveAccuracy().count == 0, "an agent's move is not the user's decision")
         let history = try call(setup.server, "history")
         let entry = try #require(((history["structuredContent"] as? [String: Any])?["moves"] as? [[String: Any]])?.first)
@@ -115,6 +115,10 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: source.path))
         #expect(!FileManager.default.fileExists(atPath: destination.path))
         #expect(try journal.recentMoves(limit: 1).first?.state == .undone)
+        let afterUndo = try call(setup.server, "history")
+        let undoneEntry = try #require(((afterUndo["structuredContent"] as? [String: Any])?["moves"] as? [[String: Any]])?.first)
+        #expect(undoneEntry["state"] as? String == "undone")
+        #expect(undoneEntry["byAgent"] as? Bool == true, "undo keeps who made the move")
         #expect(isError(try call(setup.server, "undo")), "nothing left to undo")
     }
 
