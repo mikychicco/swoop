@@ -123,8 +123,10 @@ public enum FileInspector {
                 if text.count >= maxChars { break }
             }
             // No text layer: a scan. Recognise its first pages instead (at most TextRecognizer.maxPDFPages).
+            // If recognition finds nothing, keep the little text PDFKit did read.
             if text.trimmingCharacters(in: .whitespacesAndNewlines).count < 30 {
-                return TextRecognizer.text(ofScannedPDFAt: url, maxChars: maxChars)
+                let scanned = TextRecognizer.text(ofScannedPDFAt: url, maxChars: maxChars)
+                if !scanned.isEmpty { return scanned }
             }
             return String(text.prefix(maxChars))
         }

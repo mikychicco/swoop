@@ -78,34 +78,64 @@ public enum TextRecognizer {
         let pdf: Bool
     }
 
-    private static let cache = OSAllocatedUnfairLock<[Key: String]>(initialState: [:])
+    /// `failures` counts Vision errors: one is retried on the next request, two are final (names only).
+    private struct Entry {
+        var text: String
+        var failures: Int
+    }
+
+    private struct Store {
+        var entries: [Key: Entry] = [:]
+        /// Oldest first, so the oldest entries go when the cache is full.
+        var order: [Key] = []
+
+        mutating func put(_ entry: Entry, for key: Key, limit: Int) {
+            if entries.updateValue(entry, forKey: key) == nil {
+                order.append(key)
+                if order.count > limit {
+                    let evicted = order.prefix(limit / 10)
+                    for old in evicted { entries.removeValue(forKey: old) }
+                    order.removeFirst(evicted.count)
+                }
+            }
+        }
+    }
+
+    private static let cache = OSAllocatedUnfairLock<Store>(initialState: Store())
     /// Bounds memory in a long-running app: 1 500 files of at most 6 000 characters each.
     private static let cacheLimit = 1500
 
-    /// `produce` returns nil when recognition failed (not cached, so a later call can try again) and "" for "no text".
+    /// `produce` returns "" for "no text" (also after a timeout) and nil when Vision reported an error.
+    /// Results, "no text" and timeouts are remembered for the rest of the run; an error is retried once.
     private static func cached(_ url: URL, maxChars: Int, produce: () -> String?) -> String {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let size = Int64(values?.fileSize ?? 0)
         guard size > 0, size <= maxImageBytes || url.pathExtension.lowercased() == "pdf" else { return "" }
         let key = Key(path: url.path, size: size, modified: values?.contentModificationDate ?? .distantPast,
                       pdf: url.pathExtension.lowercased() == "pdf")
-        if let hit = cache.withLock({ $0[key] }) { return String(hit.prefix(maxChars)) }
-        guard let produced = produce() else { return "" }
-        let text = String(produced.prefix(maxStoredChars))
-        cache.withLock { store in
-            if store.count >= cacheLimit { store.removeAll(keepingCapacity: true) }
-            store[key] = text
+        let known = cache.withLock { $0.entries[key] }
+        if let known, known.failures == 0 || known.failures >= 2 { return String(known.text.prefix(maxChars)) }
+        let failures = known?.failures ?? 0
+        let entry: Entry
+        if let produced = produce() {
+            entry = Entry(text: String(produced.prefix(maxStoredChars)), failures: 0)
+        } else {
+            entry = Entry(text: "", failures: failures + 1)
         }
-        return String(text.prefix(maxChars))
+        cache.withLock { $0.put(entry, for: key, limit: cacheLimit) }
+        return String(entry.text.prefix(maxChars))
     }
 
     // MARK: Vision
 
     /// How long one recognition may take. Normal images take about a second; Vision has been seen to hang
     /// for good on some inputs (a thread parked inside its text engine), which must not freeze indexing.
-    static let recognitionTimeout: TimeInterval = 20
-    /// After this many timeouts the engine is considered stuck (its queue is shared, so later calls would
-    /// wait behind the hung one) and recognition is switched off for the rest of the run: names only.
+    static let recognitionTimeout: TimeInterval = 45
+    /// The first recognition of a process loads Apple's models, which can take many seconds on a busy Mac.
+    /// It runs once, with its own generous limit, so that loading is never charged to a file.
+    static let warmUpTimeout: TimeInterval = 120
+    /// After this many timeouts in a row the engine is considered stuck (its queue is shared, so later
+    /// calls would wait behind the hung one) and recognition is switched off for the rest of the run.
     static let timeoutsBeforeGivingUp = 2
     private static let timeouts = OSAllocatedUnfairLock<Int>(initialState: 0)
 
@@ -117,9 +147,23 @@ public enum TextRecognizer {
         init(_ image: CGImage) { self.image = image }
     }
 
-    /// Runs on-device recognition. "" when nothing readable is found; nil when Vision failed or timed out.
+    private static let warmUp: Void = {
+        if let image = TextImageRenderer.render(lines: ["Swoop"]) { _ = run(image, timeout: warmUpTimeout) }
+    }()
+
+    /// Runs on-device recognition. "" when nothing readable is found, after a timeout, or once recognition
+    /// is switched off; nil when Vision reported an error (worth one retry).
     static func recognize(_ image: CGImage) -> String? {
-        guard timeouts.withLock({ $0 }) < timeoutsBeforeGivingUp else { return nil }
+        _ = warmUp
+        guard timeouts.withLock({ $0 }) < timeoutsBeforeGivingUp else { return "" }
+        let result = run(image, timeout: recognitionTimeout)
+        if let result { timeouts.withLock { $0 = result.timedOut ? $0 + 1 : 0 } }
+        return result?.text
+    }
+
+    /// One Vision request on a worker thread, so that a hang loses only that thread, not the whole run.
+    /// Nil when Vision reported an error.
+    private static func run(_ image: CGImage, timeout: TimeInterval) -> (text: String, timedOut: Bool)? {
         let job = Job(image)
         let request = job.request
         request.recognitionLevel = .accurate
@@ -130,7 +174,6 @@ public enum TextRecognizer {
             let wanted = languages.filter { supported.contains($0) }
             if !wanted.isEmpty { request.recognitionLanguages = wanted }
         }
-        // Not on the caller's thread: if Vision hangs, only this worker is lost, not the whole run.
         DispatchQueue.global(qos: .utility).async {
             let handler = VNImageRequestHandler(cgImage: job.image, options: [:])
             if (try? handler.perform([job.request])) != nil {
@@ -139,13 +182,12 @@ public enum TextRecognizer {
             }
             job.done.signal()
         }
-        guard job.done.wait(timeout: .now() + recognitionTimeout) == .success else {
+        guard job.done.wait(timeout: .now() + timeout) == .success else {
             request.cancel()
-            timeouts.withLock { $0 += 1 }
             FileHandle.standardError.write(Data("swoop: text recognition timed out (\(image.width)x\(image.height) px), skipped\n".utf8))
-            return nil
+            return ("", true)
         }
-        return job.text
+        return job.text.map { ($0, false) }
     }
 
     /// Decodes the image, shrunk to `maxPixelSize` when larger. Nil for corrupt or tiny files.

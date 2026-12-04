@@ -105,6 +105,21 @@ import Testing
         #expect(Evaluator.table(results, folders: folders.count).contains("Folder names only"))
     }
 
+    /// What `swoop demo` then `swoop eval` shows: documents and images that arrive on a Desktop, all filed right.
+    /// The demo's pictures have meaningless names, so only the text drawn in them (read by Vision) files them.
+    @Test func demoPicturesAreFiledByTheirText() throws {
+        let temp = try TempDir()
+        defer { temp.remove() }
+        let demo = try DemoCorpus.create(at: temp.url)
+        let folders = FolderIndexer.build(roots: [demo.projects])
+        let results = Evaluator.run(folders: folders)
+        for result in results where result.mode != .nameOnly {
+            #expect(result.top1 == 1, "\(result.mode) top-1 \(result.top1)")
+            #expect(result.byType["Images"]?.count == DemoCorpus.images.count)
+            #expect(result.byType["Images"]?.top1 == 1)
+        }
+    }
+
     @Test func hashIsStable() {
         #expect(Evaluator.stableHash("swoop") == Evaluator.stableHash("swoop"))
         #expect(Evaluator.stableHash("a") != Evaluator.stableHash("b"))
