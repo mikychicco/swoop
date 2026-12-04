@@ -39,7 +39,7 @@ struct SettingsView: View {
                     Text("1 day untouched").tag(24.0)
                     Text("3 days untouched").tag(72.0)
                 }
-                Toggle("Read file contents (PDF, Word, text)", isOn: binding(\.readContent))
+                Toggle("Read file contents (PDF, Word, text, images, scans)", isOn: binding(\.readContent))
             } header: {
                 Text("Timing")
             } footer: {
