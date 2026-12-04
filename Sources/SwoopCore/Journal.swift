@@ -27,6 +27,9 @@ public enum DecisionAction: String, Sendable, Codable {
     case corrected
     /// Moved automatically (auto-move on, high confidence).
     case auto
+    /// Moved by an AI agent through `swoop mcp`. Feeds learning like `auto`, but never counts as
+    /// the user confirming a folder or as a suggestion they accepted.
+    case agent
     /// Left where it is.
     case kept
     /// The move was undone afterwards. Ignored for learning.
@@ -81,6 +84,8 @@ public final class Journal: @unchecked Sendable {
         guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK else {
             throw JournalError(description: "Cannot open journal at \(path)")
         }
+        // The app, `swoop undo` and `swoop mcp` may write at the same time: wait for the lock instead of failing.
+        sqlite3_busy_timeout(db, 3000)
         try execute("PRAGMA journal_mode=WAL;")
         try execute("""
             CREATE TABLE IF NOT EXISTS moves(
@@ -143,6 +148,14 @@ public final class Journal: @unchecked Sendable {
         )
     }
 
+    /// Batches whose decision row has this action (for example the moves an agent made).
+    public func batches(withAction action: DecisionAction) throws -> Set<String> {
+        Set(try read(
+            "SELECT DISTINCT batch FROM decisions WHERE action = ? AND batch IS NOT NULL",
+            [.text(action.rawValue)], { Self.text($0, 0) ?? "" }
+        ))
+    }
+
     public func markDecisionsUndone(batch: String) throws {
         _ = try write("UPDATE decisions SET action = 'undone' WHERE batch = ?", [.text(batch)])
     }
@@ -151,7 +164,7 @@ public final class Journal: @unchecked Sendable {
     public func priors() throws -> Priors {
         var priors = Priors()
         let rows = try read(
-            "SELECT tokens, domain, chosen FROM decisions WHERE chosen IS NOT NULL AND action IN ('accepted','corrected','auto')",
+            "SELECT tokens, domain, chosen FROM decisions WHERE chosen IS NOT NULL AND action IN ('accepted','corrected','auto','agent')",
             [], { (Self.text($0, 0) ?? "", Self.text($0, 1), Self.text($0, 2) ?? "") }
         )
         for (tokens, domain, folder) in rows where !folder.isEmpty {
