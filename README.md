@@ -31,7 +31,7 @@ Desktop / Downloads ──FSEvents──▶ stable? (size unchanged 2 s, not .cr
                      Desktop file still in use? ──yes──▶ wait until untouched for 6 h
                                       │ no
                                       ▼
-   FileInspector: name words · text (PDF, Word, txt) · "Where from" download domain · dates
+   FileInspector: name words · text (PDF, Word, txt; OCR for images and scans) · "Where from" download domain · dates
                                       │
                                       ▼
    Scorer ranks every folder under your project roots:
@@ -67,32 +67,47 @@ Design choices worth noting:
 
 `swoop eval` hides files you already filed, asks Swoop where each belongs, and checks the
 answer against where it really is. Ground truth is free, so accuracy is measured on your own
-data. Below: one real Mac, 904 destination folders, read-only.
+data. Below: one Mac's `~/Projects` folder, 809 destination folders, read-only.
 
-**Documents, images, archives, media** (what lands on a Desktop), 673 files, 5-fold:
+**Documents, images, archives, media** (what lands on a Desktop), 614 files, k-fold:
 
 | Method | Right folder, 1st pick | In top 3 | Right project |
 |---|---|---|---|
-| Folder names only (what most tools match on) | 7% | 15% | 23% |
-| + files inside folders | 44% | 58% | 72% |
-| **+ embeddings & habits (Swoop)** | **46%** | **60%** | **75%** |
+| Folder names only (what most tools match on) | 7% | 15% | 29% |
+| + files inside folders | 47% | 62% | 80% |
+| **+ embeddings & habits (Swoop)** | **46%** | **63%** | **80%** |
 
-By type (Swoop): Word/Pages 68% · PDF 57% · Spreadsheets 50% · Slides 50% · Images 34%
-(no text recognition yet).
+By type (Swoop, right folder, 1st pick): Word/Pages 63% (38 files) · PDF 52% (193) ·
+Spreadsheets 50% (32) · Slides 50% (12) · Audio/Video 57% (7) · Images 40% (316, now with
+on-device text recognition) · Archives 38% (16).
 
-**Is the confidence honest?** When Swoop says it is at least 50% sure, it is right 77% of the
-time; at least 70%: 86%; at least 90%: 91%. Notifications are sent from 60%. Auto-move
-(off by default) needs 95% *and* three earlier confirmations of that folder.
+**Is the confidence honest?** Share of files covered, and how often Swoop is right there:
 
-**Harder tests, reported as they are:**
+| Swoop says | Covers | Right |
+|---|---|---|
+| at least 50% sure | 34% of files | 74% |
+| at least 70% sure | 16% of files | 84% |
+| at least 90% sure | 1% of files | 100% |
 
-| Test | Folder names only | Swoop 1st pick | Swoop top 3 |
+Notifications are sent from 60%. Auto-move (off by default) needs 95% *and* three earlier
+confirmations of that folder.
+
+**Harder test: the newest files.** The newest 20% of files (123), trained only on older ones:
+
+| Method | Right folder, 1st pick | In top 3 | Right project |
 |---|---|---|---|
-| Newest 20 % of documents, trained only on older ones (135 files) | 1% | 13% | 24% |
-| All file types incl. notes and code in repos (4,346 files, names only) | 3% | 19% | 28% |
+| Folder names only | 2% | 2% | 15% |
+| **Swoop** | **26%** | **36%** | **87%** |
 
-The newest-files test is the weak spot: recent files often land in folders that are new and
-nearly empty, so there is little to learn from. That is the first thing to improve.
+By type in this test: PDF 57% · Word/Pages 61% · Images 6%.
+
+This test is harsher than real use. About half of those files belong to folders that were
+empty or did not exist yet at the simulated moment, so no method can place them. On these files
+the high-confidence suggestions are still often wrong (at least 50% sure covers 23% of files,
+right only 14%). That is the next thing to improve.
+
+Before the latest work the same tests gave: k-fold Swoop 43% / 59% / 74% (Images 34%);
+newest-files Swoop 15% / 28% / 54%.
 
 On the bundled demo folders (`swoop demo`) the scores are near 100%. They are generated, so
 treat them as a smoke test, not a claim.
@@ -110,8 +125,12 @@ treat them as a smoke test, not a claim.
 - **Finished files only.** A file is considered only after its size stays the same for two
   checks in a row; partial downloads (`.crdownload`, `.part`, `.download`) and installers are skipped.
 - **Human in the loop by default.** Auto-move is off. "Keep here" hides a file for 7 days.
-- **Local only.** No network code. Text extraction (PDFKit), embeddings (NaturalLanguage) and
-  storage (SQLite) are all on-device.
+- **Agents have the same limits.** Through `swoop mcp` an agent may move only files inside the
+  watched folders, and only into project folders Swoop indexes. Its moves go into the same
+  history and Undo, marked as made by an agent.
+- **Local only.** No network code. Text extraction (PDFKit), text recognition in screenshots,
+  photos of documents and scanned PDFs (Apple Vision), embeddings (NaturalLanguage) and storage
+  (SQLite) are all on-device. Recognised text is kept only in memory, never saved.
 
 ## Build and run
 
@@ -127,6 +146,7 @@ open build/Swoop.app
 
 On first launch, pick your project folders. macOS asks once for access to Desktop and Downloads;
 if access is denied, the panel says so and links to the right System Settings page.
+To start Swoop when you log in, turn on **Open at login** in Settings.
 
 Tests:
 
@@ -148,6 +168,23 @@ build/swoop demo /tmp/swoop-demo
 | `swoop eval --roots ~/Projects [--split chrono] [--types all]` | Accuracy on your own folders |
 | `swoop watch --roots ~/Projects` | Live dry run |
 | `swoop history` / `swoop undo` | The app's move log and undo |
+| `swoop mcp [--roots a,b] [--folders a,b]` | MCP server for AI agents: suggest, move, undo, history |
+
+### Use Swoop from an AI agent (Claude Code)
+
+Swoop can run as an MCP server, so an agent can ask where a file goes and file it for you.
+Register it once:
+
+```bash
+claude mcp add swoop -- <path>/build/swoop mcp
+```
+
+Add `--roots` (project folders) and `--folders` (watched folders) after `mcp` to override the
+app's settings. Safety limits:
+
+- An agent may move only files inside the watched folders (Desktop, Downloads or the ones you chose).
+- It may move them only into project folders Swoop indexes.
+- Its moves go into the same history and Undo as the app, and are marked as made by an agent.
 
 ## Code map
 
@@ -162,13 +199,12 @@ build/swoop demo /tmp/swoop-demo
 | · `FolderWatcher`, `Policy` | FSEvents on a serial queue; when a file may be suggested |
 | · `Evaluator`, `DemoCorpus` | Replay accuracy harness; fictional demo folders |
 | `Sources/SwoopApp/` | SwiftUI menu bar app, notifications, settings |
-| `Sources/SwoopCLI/` | The `swoop` command |
-| `Tests/SwoopCoreTests/` | 31 tests, including the full pipeline on demo folders and crash recovery |
+| `Sources/SwoopCLI/` | The `swoop` command, including `swoop mcp` (MCP server for AI agents) |
+| `Tests/SwoopCoreTests/` | 60 tests, including the full pipeline on demo folders and crash recovery |
 
 ## Roadmap
 
-- Text recognition in screenshots and scans (Vision) to lift image accuracy.
 - Better cold start for new, nearly empty folders.
 - Apple's on-device language model for close calls (needs Xcode and the macOS 26 SDK).
-- App Intents and a small local MCP server, so Shortcuts and AI agents can ask "where does this go?".
+- App Intents, so Shortcuts can ask "where does this go?". They need Xcode, because the metadata tool ships only with Xcode.
 - Sandboxing with security-scoped bookmarks for distribution.
