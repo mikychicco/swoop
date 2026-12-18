@@ -1,5 +1,10 @@
 # Swoop
 
+[![CI](https://github.com/mikychicco/swoop/actions/workflows/ci.yml/badge.svg)](https://github.com/mikychicco/swoop/actions/workflows/ci.yml)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)
+![Swift 6](https://img.shields.io/badge/Swift-6-F05138)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 **Files find their way home.** A macOS menu bar app that watches your Desktop and Downloads and
 suggests, file by file, which of *your own* project folders each new file belongs in. One key
 press moves it. Every move can be undone. Nothing leaves your Mac.
@@ -208,3 +213,7 @@ app's settings. Safety limits:
 - Apple's on-device language model for close calls (needs Xcode and the macOS 26 SDK).
 - App Intents, so Shortcuts can ask "where does this go?". They need Xcode, because the metadata tool ships only with Xcode.
 - Sandboxing with security-scoped bookmarks for distribution.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE). Copyright 2026 Michele Balsamo.
